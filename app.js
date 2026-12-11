@@ -13,6 +13,8 @@ const RESERVED_SLUGS = new Set(['map', 'admin', 'login', 'register', 'profile', 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 let map = null;
+let editorMap = null;
+let editorMarker = null;
 let markers = [];
 let currentPlaces = [];
 let allProfilesMap = new Map();
@@ -104,6 +106,7 @@ function applyTheme(theme) {
   localStorage.setItem('theme', theme);
   if ($('theme-icon')) $('theme-icon').textContent = theme === 'dark' ? '☀' : '☾';
   if (map) map.setStyle(getMapStyle(theme));
+  if (editorMap) editorMap.setStyle(getMapStyle(theme));
 }
 
 $('theme-toggle')?.addEventListener('click', () => {
@@ -553,7 +556,7 @@ function updatePlaceStatusButtons() {
     $('btn-visited').className = isVisited ? 'btn btn--small btn--ghost' : 'btn btn--small';
   }
   if ($('btn-wishlist')) {
-    $('btn-wishlist').textContent = isWishlisted ? '★ Na liście do odwiedzenia' : '★ Chcę odwiedzić';
+    $('btn-wishlist').textContent = isWishlisted ? '★ Do odwiedzenia (kliknij by usunąć)' : '★ Chcę odwiedzić';
     $('btn-wishlist').className = isWishlisted ? 'btn btn--small btn--wishlist-active' : 'btn btn--small btn--ghost';
   }
 }
@@ -561,8 +564,8 @@ function updatePlaceStatusButtons() {
 async function checkPlaceStatuses(placeId) {
   if (!myProfile) return;
   const [{ data: visitData }, { data: wishData }] = await Promise.all([
-    sb.from('visits').select('id').eq('place_id', placeId).eq('user_id', myProfile.id).maybeSingle(),
-    sb.from('wishlist').select('id').eq('place_id', placeId).eq('user_id', myProfile.id).maybeSingle()
+    sb.from('visits').select('place_id').eq('place_id', placeId).eq('user_id', myProfile.id).maybeSingle(),
+    sb.from('wishlist').select('place_id').eq('place_id', placeId).eq('user_id', myProfile.id).maybeSingle()
   ]);
 
   isVisited = !!visitData;
@@ -582,15 +585,22 @@ $('btn-visited')?.addEventListener('click', async () => {
   const placeId = currentPlace.id;
 
   if (isVisited) {
-    await sb.from('visits').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    const { error } = await sb.from('visits').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    if (error) {
+      alert(`Błąd usuwania z odwiedzonych: ${error.message}`);
+      return;
+    }
     isVisited = false;
     myVisitedIds.delete(placeId);
   } else {
-    const ops = [sb.from('visits').insert({ place_id: placeId, user_id: myProfile.id })];
-    if (isWishlisted) {
-      ops.push(sb.from('wishlist').delete().eq('place_id', placeId).eq('user_id', myProfile.id));
+    const { error } = await sb.from('visits').insert({ place_id: placeId, user_id: myProfile.id });
+    if (error && error.code !== '23505') {
+      alert(`Błąd zapisu odwiedzonego miejsca: ${error.message}`);
+      return;
     }
-    await Promise.all(ops);
+    if (isWishlisted) {
+      await sb.from('wishlist').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    }
     isVisited = true;
     isWishlisted = false;
     myVisitedIds.add(placeId);
@@ -606,15 +616,22 @@ $('btn-wishlist')?.addEventListener('click', async () => {
   const placeId = currentPlace.id;
 
   if (isWishlisted) {
-    await sb.from('wishlist').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    const { error } = await sb.from('wishlist').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    if (error) {
+      alert(`Błąd usuwania z listy do odwiedzenia: ${error.message}`);
+      return;
+    }
     isWishlisted = false;
     myWishlistIds.delete(placeId);
   } else {
-    const ops = [sb.from('wishlist').insert({ place_id: placeId, user_id: myProfile.id })];
-    if (isVisited) {
-      ops.push(sb.from('visits').delete().eq('place_id', placeId).eq('user_id', myProfile.id));
+    const { error } = await sb.from('wishlist').insert({ place_id: placeId, user_id: myProfile.id });
+    if (error && error.code !== '23505') {
+      alert(`Błąd zapisu do listy do odwiedzenia: ${error.message}`);
+      return;
     }
-    await Promise.all(ops);
+    if (isVisited) {
+      await sb.from('visits').delete().eq('place_id', placeId).eq('user_id', myProfile.id);
+    }
     isWishlisted = true;
     isVisited = false;
     myWishlistIds.add(placeId);
@@ -1335,6 +1352,67 @@ function renderAdminPlaces() {
   });
 }
 
+function updateCoordsPreview(lat, lng) {
+  if ($('ed-coords-preview') && !Number.isNaN(Number(lat)) && !Number.isNaN(Number(lng))) {
+    $('ed-coords-preview').textContent = `Współrzędne: ${Number(lat).toFixed(6)}, ${Number(lng).toFixed(6)}`;
+  }
+}
+
+function setEditorCoords(lat, lng, moveMap = false) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (Number.isNaN(numLat) || Number.isNaN(numLng)) return;
+
+  $('ed-lat').value = numLat.toFixed(6);
+  $('ed-lng').value = numLng.toFixed(6);
+  updateCoordsPreview(numLat, numLng);
+
+  if (editorMarker) {
+    editorMarker.setLngLat([numLng, numLat]);
+  }
+  if (moveMap && editorMap) {
+    editorMap.easeTo({ center: [numLng, numLat] });
+  }
+  syncFormToJson();
+}
+
+function initEditorMap(lat, lng, zoom = 14) {
+  if (!$('editor-map')) return;
+  const numLat = Number(lat) || 51.7592;
+  const numLng = Number(lng) || 19.4560;
+
+  if (!editorMap) {
+    editorMap = new maplibregl.Map({
+      container: 'editor-map',
+      style: getMapStyle(document.documentElement.getAttribute('data-theme')),
+      center: [numLng, numLat],
+      zoom
+    });
+    editorMap.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+
+    editorMarker = new maplibregl.Marker({ draggable: true, color: '#e11d48' })
+      .setLngLat([numLng, numLat])
+      .addTo(editorMap);
+
+    editorMarker.on('dragend', () => {
+      const pos = editorMarker.getLngLat();
+      setEditorCoords(pos.lat, pos.lng, false);
+    });
+
+    editorMap.on('click', (e) => {
+      setEditorCoords(e.lngLat.lat, e.lngLat.lng, false);
+    });
+  } else {
+    editorMap.setStyle(getMapStyle(document.documentElement.getAttribute('data-theme')));
+    editorMarker.setLngLat([numLng, numLat]);
+    editorMap.jumpTo({ center: [numLng, numLat], zoom });
+  }
+
+  setTimeout(() => {
+    editorMap?.resize();
+  }, 60);
+}
+
 function syncFormToJson() {
   let currentImages = [];
   try {
@@ -1363,20 +1441,64 @@ function syncJsonToForm() {
     $('ed-entry').value = d.entry_info || '';
     $('ed-lat').value = d.latitude ?? '';
     $('ed-lng').value = d.longitude ?? '';
+
+    const lat = Number(d.latitude);
+    const lng = Number(d.longitude);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+      updateCoordsPreview(lat, lng);
+      if (editorMarker) editorMarker.setLngLat([lng, lat]);
+      if (editorMap) editorMap.easeTo({ center: [lng, lat] });
+    }
   } catch {}
 }
 
-['ed-title', 'ed-category', 'ed-desc', 'ed-entry', 'ed-lat', 'ed-lng'].forEach((id) => {
+['ed-title', 'ed-category', 'ed-desc', 'ed-entry'].forEach((id) => {
   $(id)?.addEventListener('input', syncFormToJson);
 });
+
+['ed-lat', 'ed-lng'].forEach((id) => {
+  $(id)?.addEventListener('input', () => {
+    const lat = parseFloat($('ed-lat').value);
+    const lng = parseFloat($('ed-lng').value);
+    if (!Number.isNaN(lat) && !Number.isNaN(lng)) {
+      updateCoordsPreview(lat, lng);
+      if (editorMarker) editorMarker.setLngLat([lng, lat]);
+      if (editorMap) editorMap.easeTo({ center: [lng, lat] });
+    }
+    syncFormToJson();
+  });
+});
+
 $('editor-json')?.addEventListener('input', syncJsonToForm);
 
 $('ed-use-center')?.addEventListener('click', () => {
   if (!map) return;
   const c = map.getCenter();
-  $('ed-lat').value = c.lat.toFixed(6);
-  $('ed-lng').value = c.lng.toFixed(6);
-  syncFormToJson();
+  setEditorCoords(c.lat, c.lng, true);
+});
+
+$('ed-use-gps')?.addEventListener('click', () => {
+  if (!navigator.geolocation) {
+    alert('Twoja przeglądarka nie obsługuje lokalizacji GPS.');
+    return;
+  }
+  const btn = $('ed-use-gps');
+  btn.disabled = true;
+  btn.textContent = 'Pobieranie...';
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      btn.disabled = false;
+      btn.textContent = 'Moja lokalizacja';
+      setEditorCoords(pos.coords.latitude, pos.coords.longitude, true);
+      editorMap?.flyTo({ center: [pos.coords.longitude, pos.coords.latitude], zoom: 16 });
+    },
+    (err) => {
+      btn.disabled = false;
+      btn.textContent = 'Moja lokalizacja';
+      alert(`Nie udało się pobrać lokalizacji: ${err.message}`);
+    },
+    { enableHighAccuracy: true, timeout: 10000 }
+  );
 });
 
 $('btn-new-place')?.addEventListener('click', () => openEditor(null, false));
@@ -1404,8 +1526,8 @@ function openEditor(place, propose = false) {
         category: place.category,
         description: place.description,
         entry_info: place.entry_info,
-        latitude: place.latitude,
-        longitude: place.longitude,
+        latitude: Number(place.latitude),
+        longitude: Number(place.longitude),
         images: place.images || []
       }
     : {
@@ -1421,6 +1543,7 @@ function openEditor(place, propose = false) {
   $('editor-json').value = JSON.stringify(t, null, 2);
   syncJsonToForm();
   openModal('editor-modal');
+  initEditorMap(t.latitude, t.longitude, place ? 15 : 13);
 }
 
 $('editor-save')?.addEventListener('click', async () => {
@@ -1505,8 +1628,12 @@ $('editor-upload')?.addEventListener('change', async (e) => {
   try {
     await checkSession();
   } catch (err) {
-    if (window.__showErr) window.__showErr('start(): ' + (err?.message || err));
+    console.error(err);
     show('auth');
+    if ($('auth-msg')) {
+      $('auth-msg').className = 'msg msg--error';
+      $('auth-msg').textContent = 'Błąd uruchamiania: ' + (err?.message || err);
+    }
   }
   sb.auth.onAuthStateChange((_e, s) => {
     if (!s) show('auth');
