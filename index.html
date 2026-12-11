@@ -19,7 +19,7 @@
     })();
   </script>
   <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.css" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -175,7 +175,7 @@
         <details class="faq-item" open>
           <summary>Kto stworzył tę mapę?</summary>
           <div class="faq-item__body">
-            <p>Autorem projektu jest <strong>Gabriel Kubit</strong> (<strong>GUALA Urbex</strong> / <code>downupstudio</code>) — eksplorator, fotograf industrialny i programista z Łodzi.</p>
+            <p>Autorem projektu jest <strong>Gabriel Kubit</strong> (<strong>GUALA Urbex</strong> / <code>downupstudio</code>) — eksplorator, fotograf industrialny i dokumentalista z Łodzi.</p>
             <p>Aplikacja i baza miejsc powstały przy <strong>znacznej pomocy i wsparciu merytorycznym oraz technicznym iDrawsa</strong> (<strong>iDraws Urbex</strong>). Wspólnie stworzyliśmy zamknięte narzędzie do katalogowania obiektów, śledzenia odwiedzonych miejscówek i wymiany sprawdzonych informacji o wejściach.</p>
           </div>
         </details>
@@ -183,7 +183,7 @@
         <details class="faq-item" open>
           <summary>Dlaczego dostęp do mapy wymaga zatwierdzenia konta?</summary>
           <div class="faq-item__body">
-            <p>Publiczne mapy urbexowe niszczą najlepsze obiekty w kilka tygodni. Udostępnienie dokładnych współrzędnych i wskazówek wejścia wszystkim kończy się najazdami przypadkowych osób, dewastacją zachowanych wnętrz, podpaleniami oraz natychmiastowym zaspawaniem lub zamurowaniem wejść przez ochronę.</p>
+            <p>Publiczne mapy urbexowe niszczą najlepsze obiekty w kilka tygodni. Udostępnienie dokładnych współrzędnych i wskazówek wejścia wszystkim kończy się najazdami przypadkowych osób, szabrem, dewastacją zachowanych wnętrz, podpaleniami oraz natychmiastowym zaspawaniem lub zamurowaniem wejść przez ochronę.</p>
             <p>Ręczna weryfikacja pozwala utrzymać mapę w zamkniętym, zaufanym gronie ludzi, którzy przestrzegają podstawowej zasady: <em>zostaw tylko ślady butów, zabierz tylko zdjęcia</em>.</p>
           </div>
         </details>
@@ -194,7 +194,7 @@
             <p>Jeśli Twoje konto nadal ma status oczekującego, wynika to z jednego z dwóch powodów:</p>
             <ul>
               <li><strong>Kolejka weryfikacji</strong> — zgłoszenia sprawdzamy i akceptujemy ręcznie, więc administrator mógł jeszcze nie zajrzeć do panelu.</li>
-              <li><strong>Brak zaufania lub negatywna weryfikacja</strong> — jeśli nie kojarzymy Twojego nicku ze środowiska urbexowego albo istnieją podejrzenia, że handlujesz koordynatami, rozsyłasz lokalizacje osobom postronnym lub niszczysz obiekty, dostęp nie zostanie przyznany.</li>
+              <li><strong>Brak zaufania lub negatywna weryfikacja</strong> — jeśli nie kojarzymy Twojego nicku ze środowiska urbexowego albo istnieją podejrzenia, że handlujesz koordynatami, rozsyłasz lokalizacje osobom postronnym (<em>leaker</em>) lub niszczysz i tagujesz obiekty (<em>wandal</em>), dostęp nie zostanie przyznany.</li>
             </ul>
             <p><strong>Wskazówka:</strong> Przy rejestracji podaj rozpoznawalny nick ze środowiska (np. z Instagrama lub YouTube), żebyśmy od razu wiedzieli, kim jesteś.</p>
           </div>
@@ -207,6 +207,7 @@
             <ul>
               <li><strong><a href="https://downupstudio.github.io/klubec2/" target="_blank" rel="noopener noreferrer">Klub Przyjaciół EC2</a></strong> — projekt i archiwum historyczne poświęcone dokumentowaniu dziejów, architektury oraz ocalonych materiałów z łódzkiej Elektrociepłowni EC-2.</li>
               <li><strong><a href="https://downupstudio.github.io/gabriel-kubit-photo/" target="_blank" rel="noopener noreferrer">Portfolio fotograficzne Gabriela Kubita</a></strong> — autorska galeria zdjęć z eksploracji industrialnych, dachów, wysokości i opuszczonych obiektów.</li>
+              <li><strong>iDraws Urbex</strong> — materiały wideo i relacje z eksploracji współtwórcy projektu.</li>
             </ul>
           </div>
         </details>
@@ -296,19 +297,31 @@
         </div>
       </div>
 
-      <div class="editor-grid editor-grid--coords">
-        <div class="form-row">
-          <label class="form-label" for="ed-lat">Szerokość (Latitude)</label>
-          <input class="form-input" id="ed-lat" type="number" step="any">
+      <div class="editor-map-wrap">
+        <div class="editor-map-bar">
+          <span class="form-label" style="margin:0;">Lokalizacja (kliknij mapę lub przeciągnij pinezkę)</span>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn--small btn--ghost" id="ed-use-gps">Moja lokalizacja</button>
+            <button type="button" class="btn btn--small btn--ghost" id="ed-use-center">Środek głównej mapy</button>
+          </div>
         </div>
-        <div class="form-row">
-          <label class="form-label" for="ed-lng">Długość (Longitude)</label>
-          <input class="form-input" id="ed-lng" type="number" step="any">
-        </div>
-        <div class="form-row form-row--btn">
-          <button type="button" class="btn btn--small btn--ghost" id="ed-use-center">Środek mapy</button>
-        </div>
+        <div id="editor-map" class="editor-map"></div>
+        <div class="editor-map-coords" id="ed-coords-preview">Współrzędne: 51.759200, 19.456000</div>
       </div>
+
+      <details class="json-details">
+        <summary class="form-label" style="cursor:pointer; margin-bottom:10px;">Opcjonalnie: wpisz współrzędne ręcznie</summary>
+        <div class="editor-grid">
+          <div class="form-row">
+            <label class="form-label" for="ed-lat">Szerokość (Latitude)</label>
+            <input class="form-input" id="ed-lat" type="number" step="any">
+          </div>
+          <div class="form-row">
+            <label class="form-label" for="ed-lng">Długość (Longitude)</label>
+            <input class="form-input" id="ed-lng" type="number" step="any">
+          </div>
+        </div>
+      </details>
 
       <div class="form-row">
         <label class="form-label" for="ed-desc">Opis miejsca</label>
@@ -377,7 +390,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.6.1/dist/maplibre-gl.js"></script>
-<script src="config.js?v=5"></script>
-<script src="app.js?v=5"></script>
+<script src="config.js?v=6"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
