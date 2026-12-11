@@ -1425,3 +1425,31 @@ button, select { font: inherit; color: inherit; background: none; cursor: pointe
   font-weight: 600;
 }
 
+.editor-map-wrap {
+  margin-bottom: 14px;
+}
+
+.editor-map-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.editor-map-coords {
+  font-size: 0.78rem;
+  opacity: 0.75;
+  font-family: monospace;
+  margin-top: 6px;
+}
+
+.editor-map {
+  width: 100%;
+  height: 260px;
+  border-radius: 6px;
+  border: 1px solid var(--border, rgba(128, 128, 128, 0.3));
+  overflow: hidden;
+}
+
